@@ -12,10 +12,11 @@
 #include <cstdlib>
 #include <ctime>
 #include <cstdio>
+#include <cerrno>
+#include <sys/random.h>
 
 static unsigned long crc32_table[256];
 static volatile sig_atomic_t mcrypt_initialized=FALSE;
-static unsigned long local_rnd_x = 123456789, local_rnd_y=362436069, local_rnd_z = 521288629;
 
 void generate_crc32_table(){
     unsigned long crc, poly;
@@ -50,20 +51,6 @@ unsigned long calculate_crc32(const char *buffer, int buffer_size){
     }
 
     return (crc ^ 0xFFFFFFFF);
-}
-
-unsigned long xorshf96() {          //period 2^96-1
-    unsigned long t;
-    local_rnd_x ^= local_rnd_x << 16;
-    local_rnd_x ^= local_rnd_x >> 5;
-    local_rnd_x ^= local_rnd_x << 1;
-
-    t = local_rnd_x;
-    local_rnd_x = local_rnd_y;
-    local_rnd_y = local_rnd_z;
-    local_rnd_z = t ^ local_rnd_x ^ local_rnd_y;
-
-    return local_rnd_z;
 }
 
 /* initializes encryption routines */
@@ -247,34 +234,20 @@ void encrypt_cleanup(int encryption_method, struct crypt_instance *CI){
 }
 
 void generate_transmitted_iv(char *transmitted_iv){
-    for(int x=0;x<TRANSMITTED_IV_SIZE;x++)
-        transmitted_iv[x]= (char)(xorshf96() & 0xff);
+    size_t got = 0;
+    while (got < TRANSMITTED_IV_SIZE) {
+        ssize_t r = getrandom(transmitted_iv + got, TRANSMITTED_IV_SIZE - got, 0);
+        if (r < 0) {
+            if (errno == EINTR)
+                continue;
+            abort();
+        }
+        got += (size_t)r;
+    }
 }
 
 void generate_transmitted_iv_secure(char *transmitted_iv){
-    FILE *fp;
-    int x;
-    int seed=0;
-
-    /*********************************************************/
-    /* fill IV buffer with data that's as random as possible */
-    /*********************************************************/
-
-    /* try to get seed value from /dev/urandom, as its a better source of entropy */
-    fp=fopen("/dev/urandom","r");
-    if(fp!= nullptr){
-        seed=fgetc(fp);
-        fclose(fp);
-    }
-
-        /* else fallback to using the current time as the seed */
-    else
-        seed=(int)time(nullptr);
-
-    /* generate pseudo-random IV */
-    srand(seed);
-    for(x=0;x<TRANSMITTED_IV_SIZE;x++)
-        transmitted_iv[x]=(char)((int)((256.0*rand())/(RAND_MAX+1.0)) & 0xff);
+    generate_transmitted_iv(transmitted_iv);
 }
 
 
