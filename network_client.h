@@ -44,7 +44,6 @@ private:
 
     int                         d_failed = 0;
     int                         d_success = 0;
-    size_t                      bytes_received = 0;
     size_t                      bytes_drained = 0;
 
     std::deque<data_packet_pair_t *> data_packets;
@@ -61,6 +60,7 @@ public:
 
     void writecb(bufferevent *bev);
     void readcb(bufferevent *bev);
+    int queue_packet(struct evbuffer *input, size_t packet_length);
     void eventcb(bufferevent *bev, short events);
 
     static void readcb_proxy(bufferevent *, void *);

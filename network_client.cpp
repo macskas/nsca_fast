@@ -141,25 +141,15 @@ void network_client::eventcb(struct bufferevent *bev, short events)
         warning_sprintf("[%s] [%s] Connection closed. (Unknown error - 1)", __PRETTY_FUNCTION__,
                       betype == 1 ? "READ" : "WRITE");
     }
-    if (this->bytes_received == OLD_PACKET_LENGTH && this->bytes_drained == 0) {
-        struct evbuffer			*input = bufferevent_get_input(bev);
-        ev_ssize_t				rsize = evbuffer_get_length(input);
-        auto                    *data_packet_pair = (data_packet_pair_t *)calloc(1, sizeof(data_packet_pair_t));
-        if (!data_packet_pair) {
-            bufferevent_free(bev);
-            this->connection_closed();
-            return;
+    if (this->bytes_drained == 0) {
+        struct evbuffer *input = bufferevent_get_input(bev);
+        size_t rsize = evbuffer_get_length(input);
+        if (rsize > 0 && rsize % OLD_PACKET_LENGTH == 0) {
+            while (evbuffer_get_length(input) >= OLD_PACKET_LENGTH) {
+                if (this->queue_packet(input, OLD_PACKET_LENGTH) != 0)
+                    break;
+            }
         }
-        int remove_size = evbuffer_remove(input, &data_packet_pair->receive_packet, rsize);
-        if (remove_size < (int)rsize) {
-            this->d_failed++;
-            free(data_packet_pair);
-            bufferevent_free(bev);
-            this->connection_closed();
-            return;
-        }
-        data_packet_pair->packet_length = rsize;
-        this->data_packets.push_back(data_packet_pair);
     }
     bufferevent_free(bev);
     this->connection_closed();
@@ -240,47 +230,41 @@ void network_client::writecb(struct bufferevent *bev)
     }
 }
 
-void network_client::readcb(struct bufferevent *bev)
+int network_client::queue_packet(struct evbuffer *input, size_t packet_length)
 {
-    struct evbuffer			*input = bufferevent_get_input(bev);
-    ev_ssize_t				rsize = evbuffer_get_length(input);
-    size_t                  packet_length = sizeof(data_packet);
-    //this->debug_message(__PRETTY_FUNCTION__ );
-
-    if (rsize > 0) {
-        this->bytes_received += rsize;
-    }
-
-    //this->debug_message(__PRETTY_FUNCTION__ );
-    //debug_sprintf("%s %d", __PRETTY_FUNCTION__, rsize);
-    if (rsize < (ssize_t)packet_length) {
-        return;
-    }
-
-    if (this->data_packets.size() > (size_t)this->parent->max_checks_per_connection) {
-        warning_sprintf("[%s] data_packets.size() > max_checks_per_connection (%d)", __PRETTY_FUNCTION__, this->parent->max_checks_per_connection);
-        bufferevent_disable(bev, EV_READ);
-        bufferevent_free(bev);
-        this->proper_destroy();
-        return;
+    if (this->data_packets.size() >= (size_t)this->parent->max_checks_per_connection) {
+        warning_sprintf("[%s] data_packets.size() >= max_checks_per_connection (%d)", __PRETTY_FUNCTION__, this->parent->max_checks_per_connection);
+        return -1;
     }
 
     auto *data_packet_pair = (data_packet_pair_t *)calloc(1, sizeof(data_packet_pair_t));
     if (!data_packet_pair)
-        return;
+        return -1;
 
     int remove_size = evbuffer_remove(input, &data_packet_pair->receive_packet, packet_length);
     if (remove_size < (int)packet_length) {
         this->d_failed++;
         free(data_packet_pair);
-        bufferevent_disable(bev, EV_READ);
-        bufferevent_free(bev);
-        this->proper_destroy();
-        return;
+        return -1;
     }
-    this->bytes_drained += (size_t)remove_size;
+    this->bytes_drained += packet_length;
     data_packet_pair->packet_length = packet_length;
     this->data_packets.push_back(data_packet_pair);
+    return 0;
+}
+
+void network_client::readcb(struct bufferevent *bev)
+{
+    struct evbuffer *input = bufferevent_get_input(bev);
+
+    while (evbuffer_get_length(input) >= sizeof(data_packet)) {
+        if (this->queue_packet(input, sizeof(data_packet)) != 0) {
+            bufferevent_disable(bev, EV_READ);
+            bufferevent_free(bev);
+            this->connection_closed();
+            return;
+        }
+    }
 }
 
 void network_client::process_queue(int thread_id) {
@@ -323,7 +307,7 @@ void network_client::process_queue_mcrypt(int thread_id) {
         } else {
             mcrypt_enc_set_state(this->CI->td, this->mcrypt_state, this->mcrypt_state_size);
         }
-        decrypt_buffer((char *)receive_packet,sizeof(data_packet),this->parent->password.c_str(),this->parent->decryption_method,this->CI);
+        decrypt_buffer((char *)receive_packet,(int)data_packet_pair->packet_length,this->parent->password.c_str(),this->parent->decryption_method,this->CI);
         mcrypt_enc_get_state(this->CI->td, this->mcrypt_state, &this->mcrypt_state_size);
 
         if(ntohs(receive_packet->packet_version) != NSCA_PACKET_VERSION_3) {
@@ -381,7 +365,7 @@ void network_client::process_queue_nomcrypt(int thread_id) {
     while (!this->data_packets.empty()) {
         data_packet_pair = data_packets.front();
         receive_packet = &data_packet_pair->receive_packet;
-        decrypt_buffer((char *)receive_packet,sizeof(data_packet),this->parent->password.c_str(),this->parent->decryption_method,this->CI);
+        decrypt_buffer((char *)receive_packet,(int)data_packet_pair->packet_length,this->parent->password.c_str(),this->parent->decryption_method,this->CI);
 
         if(ntohs(receive_packet->packet_version) != NSCA_PACKET_VERSION_3) {
             this->debug_message("Invalid packet version");
