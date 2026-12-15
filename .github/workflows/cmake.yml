@@ -9,21 +9,23 @@ env:
   PACKAGE_VERSION: 2.10.3-1
   ARCH: amd64
 
+permissions:
+  contents: write
+
 jobs:
   create_release:
     name: Create release
     runs-on: ubuntu-latest
-    outputs:
-      upload_url: ${{ steps.create_release.outputs.upload_url }}
     steps:
       - name: Create release
-        id: create_release
-        uses: actions/create-release@v1
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ env.PACKAGE_NAME }}-${{ env.PACKAGE_VERSION }}
-          release_name: Binary release ${{ env.PACKAGE_NAME }} ${{ env.PACKAGE_VERSION }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$PACKAGE_NAME-$PACKAGE_VERSION" \
+            --target "$GITHUB_SHA" \
+            --title "Binary release $PACKAGE_NAME $PACKAGE_VERSION" \
+            --notes ""
 
   build_release:
     name: Build release
@@ -34,7 +36,7 @@ jobs:
         os: [ubuntu-24.04, ubuntu-22.04]
 
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v7
     - name: Install Dependecies ubuntu-latest
       run: |
         sudo apt-get -y -qq update
@@ -62,35 +64,7 @@ jobs:
         sudo apt-get -y -qq install fakeroot dh-make
         bash .github/build-debian.sh
 
-    - name: get name of the artifact
-      run: |
-        ARTIFACT_PATHNAME_DEB=$(ls Release/*.deb|head -n1)
-        ARTIFACT_NAME_DEB=$(basename $ARTIFACT_PATHNAME_DEB)
-        ARTIFACT_PATHNAME_TAR=$(ls Release/*.tar.gz|head -n1)
-        ARTIFACT_NAME_TAR=$(basename $ARTIFACT_PATHNAME_TAR)
-        echo ARTIFACT_NAME_DEB=${ARTIFACT_NAME_DEB} >> $GITHUB_ENV
-        echo ARTIFACT_PATHNAME_DEB=${ARTIFACT_PATHNAME_DEB} >> $GITHUB_ENV
-        echo ARTIFACT_NAME_TAR=${ARTIFACT_NAME_TAR} >> $GITHUB_ENV
-        echo ARTIFACT_PATHNAME_TAR=${ARTIFACT_PATHNAME_TAR} >> $GITHUB_ENV
-
-    - name: Upload deb
-      uses: actions/upload-release-asset@v1
+    - name: Upload release assets
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ needs.create_release.outputs.upload_url }}
-        asset_path: ${{ env.ARTIFACT_PATHNAME_DEB }}
-        asset_name: ${{ env.ARTIFACT_NAME_DEB }}
-        asset_content_type: application/vnd.debian.binary-package
-
-    - name: Upload tar.gz
-      uses: actions/upload-release-asset@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        upload_url: ${{ needs.create_release.outputs.upload_url }}
-        asset_path: ${{ env.ARTIFACT_PATHNAME_TAR }}
-        asset_name: ${{ env.ARTIFACT_NAME_TAR }}
-        asset_content_type: application/gzip
-
-
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: gh release upload "$PACKAGE_NAME-$PACKAGE_VERSION" Release/*.deb Release/*.tar.gz
