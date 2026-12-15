@@ -5,6 +5,7 @@
 #include "config.h"
 #include "log.h"
 #include "common.h"
+#include "allowed_hosts.h"
 #include <cstring>
 #include <cstdlib>
 #include <cstdio>
@@ -167,6 +168,10 @@ void config::set_allowed_config_keys() {
     this->valid_keywords.insert("nsca_workers");
     this->valid_keywords.insert("nsca_threads_per_worker");
     this->valid_keywords.insert("max_checks_per_connection");
+    this->valid_keywords.insert("max_connections");
+    this->valid_keywords.insert("max_queued_packets");
+    this->valid_keywords.insert("max_connection_time");
+    this->valid_keywords.insert("allowed_hosts");
     this->valid_keywords.insert("max_packet_age_enabled");
     this->valid_keywords.insert("decryption_mode");
     this->valid_keywords.insert("dir_stats");
@@ -182,6 +187,10 @@ int config::check_config() {
     int nsca_workers = this->GetInt("nsca_workers", 0);
     int nsca_threads_per_worker = this->GetInt("nsca_threads_per_worker", 4);
     int max_checks_per_connection = this->GetInt("max_checks_per_connection", 500);
+    int max_connections = this->GetInt("max_connections", DEFAULT_MAX_CONNECTIONS);
+    int max_queued_packets = this->GetInt("max_queued_packets", DEFAULT_MAX_QUEUED_PACKETS);
+    int max_connection_time = this->GetInt("max_connection_time", DEFAULT_MAX_CONNECTION_TIME);
+    std::string allowed_hosts_list = this->Get("allowed_hosts", "");
     int decryption_mode = this->GetInt("decryption_mode", DECRYPTION_MODE_SHARED_CRYPT_INSTANCE);
 
     std::string password = this->Get("password", "");
@@ -262,6 +271,33 @@ int config::check_config() {
         max_checks_per_connection = 1;
         this->Set("max_checks_per_connection", "1");
     }
+    if (max_connections < 0) {
+        warning_sprintf("[config] max_connections < 0 (%d), new value=%d", max_connections, DEFAULT_MAX_CONNECTIONS);
+        max_connections = DEFAULT_MAX_CONNECTIONS;
+        this->Set("max_connections", std::to_string(max_connections));
+    }
+    if (max_queued_packets < 0) {
+        warning_sprintf("[config] max_queued_packets < 0 (%d), new value=%d", max_queued_packets, DEFAULT_MAX_QUEUED_PACKETS);
+        max_queued_packets = DEFAULT_MAX_QUEUED_PACKETS;
+        this->Set("max_queued_packets", std::to_string(max_queued_packets));
+    }
+    if (max_connection_time < 0) {
+        warning_sprintf("[config] max_connection_time < 0 (%d), new value=%d", max_connection_time, DEFAULT_MAX_CONNECTION_TIME);
+        max_connection_time = DEFAULT_MAX_CONNECTION_TIME;
+        this->Set("max_connection_time", std::to_string(max_connection_time));
+    }
+    {
+        allowed_hosts acl;
+        std::string acl_error;
+        if (!acl.parse(allowed_hosts_list, acl_error)) {
+            error_sprintf("[config] allowed_hosts: %s", acl_error.c_str());
+            return -1;
+        }
+    }
+    if (max_queued_packets > 0 && max_queued_packets < max_checks_per_connection) {
+        warning_sprintf("[config] max_queued_packets (%d) < max_checks_per_connection (%d), a single connection cannot send max_checks_per_connection packets",
+                        max_queued_packets, max_checks_per_connection);
+    }
     if (!dir_stats.empty()) {
         if (access(dir_stats.c_str(), W_OK) == 0) {
 
@@ -295,6 +331,10 @@ int config::check_config() {
     debug_sprintf("[config] nsca_workers='%d'", nsca_workers);
     debug_sprintf("[config] nsca_threads_per_worker='%d'", nsca_threads_per_worker);
     debug_sprintf("[config] max_checks_per_connection='%d'", max_checks_per_connection);
+    debug_sprintf("[config] max_connections='%d'", max_connections);
+    debug_sprintf("[config] max_queued_packets='%d'", max_queued_packets);
+    debug_sprintf("[config] max_connection_time='%d'", max_connection_time);
+    debug_sprintf("[config] allowed_hosts='%s'", allowed_hosts_list.c_str());
     debug_sprintf("[config] decryption_mode/SHARED_CRYPT_INSTANCE=%d", (decryption_mode & DECRYPTION_MODE_SHARED_CRYPT_INSTANCE) ? 1 : 0);
     debug_sprintf("[config] dir_stats='%s'", dir_stats.c_str());
 

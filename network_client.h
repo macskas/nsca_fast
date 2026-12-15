@@ -38,6 +38,7 @@ private:
 
     struct crypt_instance       *CI;
     struct bufferevent          *client_bev = nullptr;
+    struct event                *lifetime_event = nullptr;
 
     bool                        has_own_CI = false;
     char*                       transmission_iv = nullptr;
@@ -61,11 +62,15 @@ public:
     void writecb(bufferevent *bev);
     void readcb(bufferevent *bev);
     int queue_packet(struct evbuffer *input, size_t packet_length);
+    void release_packet(data_packet_pair_t *data_packet_pair);
     void eventcb(bufferevent *bev, short events);
 
     static void readcb_proxy(bufferevent *, void *);
     static void writecb_proxy(bufferevent *, void *);
     static void eventcb_proxy(struct bufferevent *, short , void *);
+    static void lifetime_proxy(evutil_socket_t, short, void *);
+    void lifetime_expired();
+    void stop_lifetime_timer();
 
     void process_queue(int thread_id);
     void process_queue_mcrypt(int thread_id);

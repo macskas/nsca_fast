@@ -36,8 +36,7 @@ network_client::~network_client() {
     }
 
     while (!this->data_packets.empty()) {
-        auto *dp = this->data_packets.front();
-        free(dp);
+        this->release_packet(this->data_packets.front());
         this->data_packets.pop_front();
     }
 
@@ -118,7 +117,37 @@ int network_client::init_events()
     bufferevent_set_timeouts(bev,&rt_read,&rt_write);
     bufferevent_setcb(bev, network_client::readcb_proxy, network_client::writecb_proxy, network_client::eventcb_proxy, reinterpret_cast<network_client*>(this));
     bufferevent_enable(bev, EV_READ|EV_WRITE);
+
+    if (this->parent->max_connection_time > 0) {
+        this->lifetime_event = evtimer_new(this->parent->getBufferEventBase(), network_client::lifetime_proxy, this);
+        if (this->lifetime_event) {
+            struct timeval lifetime{};
+            lifetime.tv_sec = this->parent->max_connection_time;
+            evtimer_add(this->lifetime_event, &lifetime);
+        }
+    }
     return 0;
+}
+
+void network_client::lifetime_proxy(evutil_socket_t, short, void *user_data)
+{
+    reinterpret_cast<network_client *>(user_data)->lifetime_expired();
+}
+
+void network_client::lifetime_expired()
+{
+    warning_sprintf("[%s] [%s:%d] max_connection_time (%d) reached, closing connection", __PRETTY_FUNCTION__,
+                    this->clientIp.c_str(), this->clientPort, this->parent->max_connection_time);
+    bufferevent_free(this->client_bev);
+    this->connection_closed();
+}
+
+void network_client::stop_lifetime_timer()
+{
+    if (this->lifetime_event) {
+        event_free(this->lifetime_event);
+        this->lifetime_event = nullptr;
+    }
 }
 
 void network_client::eventcb(struct bufferevent *bev, short events)
@@ -171,6 +200,7 @@ void network_client::eventcb_proxy(struct bufferevent *bev, short myevents, void
 }
 
 void network_client::proper_destroy() {
+    this->stop_lifetime_timer();
     this->debug_message("Client disconnected");
 
     this->parent->connections--;
@@ -181,6 +211,7 @@ void network_client::proper_destroy() {
 };
 
 void network_client::connection_closed() {
+    this->stop_lifetime_timer();
     this->debug_message("Client disconnected");
 
     this->parent->connections--;
@@ -236,6 +267,10 @@ int network_client::queue_packet(struct evbuffer *input, size_t packet_length)
         warning_sprintf("[%s] data_packets.size() >= max_checks_per_connection (%d)", __PRETTY_FUNCTION__, this->parent->max_checks_per_connection);
         return -1;
     }
+    if (this->parent->max_queued_packets > 0 && this->parent->queued_packets >= this->parent->max_queued_packets) {
+        warning_sprintf("[%s] queued_packets >= max_queued_packets (%d)", __PRETTY_FUNCTION__, this->parent->max_queued_packets);
+        return -1;
+    }
 
     auto *data_packet_pair = (data_packet_pair_t *)calloc(1, sizeof(data_packet_pair_t));
     if (!data_packet_pair)
@@ -250,7 +285,14 @@ int network_client::queue_packet(struct evbuffer *input, size_t packet_length)
     this->bytes_drained += packet_length;
     data_packet_pair->packet_length = packet_length;
     this->data_packets.push_back(data_packet_pair);
+    this->parent->queued_packets++;
     return 0;
+}
+
+void network_client::release_packet(data_packet_pair_t *data_packet_pair)
+{
+    free(data_packet_pair);
+    this->parent->queued_packets--;
 }
 
 void network_client::readcb(struct bufferevent *bev)
@@ -343,7 +385,7 @@ void network_client::process_queue_mcrypt(int thread_id) {
         this->send_receive_message(receive_packet, thread_id);
 
         i++;
-        free(data_packet_pair);
+        this->release_packet(data_packet_pair);
         data_packets.pop_front();
     }
     this->debug_message("process stop");
@@ -400,7 +442,7 @@ void network_client::process_queue_nomcrypt(int thread_id) {
         this->send_receive_message(receive_packet, thread_id);
 
         i++;
-        free(data_packet_pair);
+        this->release_packet(data_packet_pair);
         data_packets.pop_front();
     }
     this->debug_message("process stop");

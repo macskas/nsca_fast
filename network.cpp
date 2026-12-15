@@ -50,6 +50,15 @@ network::network() : ev_base(nullptr), listener(nullptr), shutdown_requested(fal
     this->max_packet_age = (int)(cfg->GetInt("max_packet_age", 0));
     this->max_packet_age_enabled = (int)(cfg->GetInt("max_packet_age_enabled", 0));
     this->max_checks_per_connection = (int)(cfg->GetInt("max_checks_per_connection", 1));
+    this->max_connections = (int)(cfg->GetInt("max_connections", DEFAULT_MAX_CONNECTIONS));
+    this->max_queued_packets = (int)(cfg->GetInt("max_queued_packets", DEFAULT_MAX_QUEUED_PACKETS));
+    this->max_connection_time = (int)(cfg->GetInt("max_connection_time", DEFAULT_MAX_CONNECTION_TIME));
+    {
+        std::string acl_error;
+        if (!this->allowedHosts.parse(cfg->Get("allowed_hosts", ""), acl_error)) {
+            throw std::runtime_error("allowed_hosts: " + acl_error);
+        }
+    }
     this->nsca_threads_per_worker = (int)(cfg->GetInt("nsca_threads_per_worker", 0));
     this->decryption_mode = (int)(cfg->GetInt("decryption_mode", 0));
 
@@ -119,9 +128,20 @@ network::~network() {
     }
 }
 void network::listener_proxy(struct evconnlistener *listener, evutil_socket_t fd,struct sockaddr *sa, ev_socklen_t socklen, void *user_data) {
+    auto *n = reinterpret_cast<network *>(user_data);
+    if (!n->allowedHosts.is_allowed(sa)) {
+        debug_sprintf("[%s] connection from a host not in allowed_hosts rejected", __PRETTY_FUNCTION__);
+        evutil_closesocket(fd);
+        return;
+    }
+    if (n->max_connections > 0 && n->connections >= (uint32_t)n->max_connections) {
+        debug_sprintf("[%s] max_connections (%d) reached, connection rejected", __PRETTY_FUNCTION__, n->max_connections);
+        evutil_closesocket(fd);
+        return;
+    }
     auto *client = new network_client;
     assert(client);
-    client->take_variables(reinterpret_cast<network *>(user_data), fd, sa, socklen);
+    client->take_variables(n, fd, sa, socklen);
 }
 
 void network::timer_proxy(evutil_socket_t fd, short event, void *user_data) {

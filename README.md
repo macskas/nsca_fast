@@ -73,6 +73,17 @@ decryption_mode=1              # default is 1, this is faster. 0 is more secure
 nsca_workers=4
 nsca_threads_per_worker=8
 max_checks_per_connection=5000
+max_connections=4096           # per worker, 0 = unlimited. Connections above this are closed right after accept.
+max_queued_packets=16384       # per worker, 0 = unlimited. Packets are only validated after the connection is
+                               # closed, so this caps the memory (~4.3 KB/packet) an unauthenticated client can
+                               # make a worker hold. Keep it >= max_checks_per_connection.
+max_connection_time=60         # seconds, 0 = unlimited. A connection is closed after this long even if the
+                               # client keeps sending, so a slow client cannot hold its queued packets forever.
+                               # Packets received completely before that are still processed.
+allowed_hosts=                 # comma or space separated IPv4/IPv6 addresses or CIDR networks, for example
+                               # 10.0.0.0/8,192.168.5.0/24,2001:db8::/32. Empty = everyone may connect. Other
+                               # hosts are disconnected right after accept, before anything is buffered.
+                               # IPv4 clients reaching an IPv6 (::) listener are matched by their IPv4 address.
 max_packet_age_enabled=0       # by default the packet age check is disabled in the original nsca server even
                                # if you set max_packet_age. I keep it that way, but you can override the
                                # Nagios core behaviour by setting this value to 1. I don't think it is a good

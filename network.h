@@ -7,6 +7,7 @@
 
 #define RPS_RESOLUTION 5
 
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "network_client.h"
 #include "fifo_client.h"
 #include "result_path_client.h"
+#include "allowed_hosts.h"
 
 extern "C"
 {
@@ -59,6 +61,11 @@ public:
     int                    max_packet_age = 0;
     int                    max_packet_age_enabled = 0;
     int                    max_checks_per_connection = 0;
+    int                    max_connections = 0;
+    int                    max_queued_packets = 0;
+    int                    max_connection_time = 0;
+    class allowed_hosts    allowedHosts;
+    std::atomic<int>       queued_packets{0};
     int                    nsca_threads_per_worker = 0;
     int                    decryption_mode = 0;
     bool                   use_network_CI = false;
