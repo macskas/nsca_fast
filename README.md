@@ -48,7 +48,7 @@ Real-world example — CPU **Intel E-2136** (cpubenchmark.net: ~13K), `nsca.cfg`
   - libevent2 (`libevent-dev`)
   - libmcrypt (`libmcrypt-dev`)
 
-### Build (Ubuntu 18.04 / 22.04 / 24.04)
+### Build (Debian 7 wheezy, Ubuntu 18.04 - 24.04)
 ```sh
 apt-get install libevent-dev libmcrypt-dev cmake make g++
 # chdir into the source directory
@@ -56,13 +56,21 @@ cmake .
 make -j5
 ```
 
-Prebuilt `.deb` packages are published under [Releases](https://github.com/macskas/nsca_fast/releases).
+Prebuilt `.deb` and `.tar.gz` packages for Debian 7 (wheezy), Ubuntu 18.04 (bionic), 20.04 (focal),
+22.04 (jammy) and 24.04 (noble) are published under [Releases](https://github.com/macskas/nsca_fast/releases).
+Release binaries target x86-64-v2 (any x86-64 CPU from about 2009 on); build from source with
+`cmake -DNSCA_ARCH_FLAGS=-march=native .` to tune for your own CPU.
+
+Systems without a GitHub hosted runner are built in Docker:
+```sh
+.github/build-local-release.sh ubuntu-focal ubuntu-bionic debian-wheezy
+```
 
 ## Compatibility
 
-  - **Monitoring cores:** Nagios Core, Icinga, Naemon
-  - **Clients:** stock `send_nsca` (NSCA protocol v3)
-  - **Tested on:** Ubuntu 22.04 (jammy), Ubuntu 24.04 (noble)
+  - **Monitoring cores:** Nagios Core, Icinga, Icinga 2 (command pipe), Naemon
+  - **Clients:** stock `send_nsca` 2.7.x and 2.9.x (NSCA protocol v3); 2.7.x clients can send at most 5 checks per connection
+  - **Tested on:** Debian 7 (wheezy), Ubuntu 18.04 (bionic), Ubuntu 20.04 (focal), Ubuntu 22.04 (jammy), Ubuntu 24.04 (noble)
 
 ## Configuration
 
