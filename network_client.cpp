@@ -430,6 +430,19 @@ void network_client::set_CI(struct crypt_instance *myCI) {
     //encrypt_init(this->parent->password.c_str(), this->parent->decryption_method, this->parent->shared_transmission_iv, &(this->CI));
 }
 
+static bool contains_any(const char *s, const char *forbidden)
+{
+    return s[strcspn(s, forbidden)] != '\0';
+}
+
+static void replace_line_breaks(char *s)
+{
+    for (; *s; s++) {
+        if (*s == '\n' || *s == '\r')
+            *s = ' ';
+    }
+}
+
 void network_client::send_receive_message(data_packet *receive_packet, int thread_id)
 {
     int rc = 0;
@@ -438,6 +451,13 @@ void network_client::send_receive_message(data_packet *receive_packet, int threa
     receive_packet->svc_description[MAX_DESCRIPTION_LENGTH-1] = '\0';
     receive_packet->plugin_output[MAX_PLUGINOUTPUT_LENGTH-1] = '\0';
 
+    if (contains_any(receive_packet->host_name, "\r\n;") || contains_any(receive_packet->svc_description, "\r\n;")) {
+        warning_sprintf("[%s] [%s:%d] rejected packet: host_name or svc_description contains a line break or ';'",
+                        __PRETTY_FUNCTION__, this->clientIp.c_str(), this->clientPort);
+        d_failed++;
+        return;
+    }
+    replace_line_breaks(receive_packet->plugin_output);
 
     rc = 0;
     if (this->parent->fifoClients && !this->parent->command_file.empty()) {
