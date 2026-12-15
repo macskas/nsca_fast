@@ -12,6 +12,7 @@ extern "C" {
 #include <unistd.h>
 }
 #include <cstdio>
+#include <climits>
 
 #include "common.h"
 #include "log.h"
@@ -115,15 +116,18 @@ int fifo_client::command(const std::string& hostname, const std::string& service
                             plugin_output.c_str());
         }
         if (wlen >= maxlen) wlen = maxlen - 1;
-        int wsize = write(this->fd, tmpbuf, wlen);
+        if (wlen > PIPE_BUF) {
+            wlen = PIPE_BUF;
+            tmpbuf[wlen - 1] = '\n';
+        }
+        ssize_t wsize = write(this->fd, tmpbuf, wlen);
         if (wsize == -1) {
             if (errno == EPIPE) {
                 fclose(this->fp);
                 this->fp = nullptr;
                 this->fd = -1;
             }
-        } else if (wsize > 0) {
-            fflush(this->fp);
+        } else if ((size_t)wsize == wlen) {
             rc = 0;
         }
         free(tmpbuf);

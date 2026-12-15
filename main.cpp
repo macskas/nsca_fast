@@ -48,21 +48,25 @@ void writepid()
     const char		*pf = pidfile.c_str();
     assert(pf);
 
-    FILE			*myf;
+    int				fd;
     DMEMZERO(buf, FILENAME_MAX);
 
     if (mypid <= 0) {
         error_sprintf("[%s] pid should always be greater than 0", __PRETTY_FUNCTION__ );
         exit(1);
     }
-    myf = fopen(pf, "w");
-    if (myf == nullptr) {
+    fd = open(pf, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
+    if (fd < 0) {
         error_sprintf("[%s] unable to write pid file to: %s (%s)", __PRETTY_FUNCTION__, pf, strerror(errno) );
         exit(1);
     }
     snprintf(buf, FILENAME_MAX, "%d\n", mypid);
-    fwrite(buf, 1, strlen(buf), myf);
-    fclose(myf);
+    if (write(fd, buf, strlen(buf)) != (ssize_t)strlen(buf)) {
+        error_sprintf("[%s] unable to write pid file to: %s (%s)", __PRETTY_FUNCTION__, pf, strerror(errno) );
+        close(fd);
+        exit(1);
+    }
+    close(fd);
     debug_sprintf("[%s] pidfile=%s, pid=%d", __PRETTY_FUNCTION__ , pf, mypid);
 }
 

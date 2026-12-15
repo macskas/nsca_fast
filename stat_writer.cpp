@@ -8,6 +8,9 @@
 #include "log.h"
 #include <memory>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <cstdio>
 
 stat_writer::stat_writer() {
     this->internal_process_id = processManager::getInstance()->getInternalProcessId();
@@ -42,9 +45,18 @@ void stat_writer::cleanup() {
 void stat_writer::save_stats(time_t now, uint64_t cps, uint64_t connections, uint64_t counter, uint64_t report_success, uint64_t report_failed) {
     if (this->path_stat.empty())
         return;
-    FILE *fn = fopen(this->path_stat.c_str(), "w");
+    std::string tmp_path = this->path_stat + ".XXXXXX";
+    int fd = mkstemp(&tmp_path[0]);
+    if (fd < 0) {
+        warning_sprintf("[%s] Unable to save stats to: %s (%s)", __PRETTY_FUNCTION__, this->path_stat.c_str(), strerror(errno));
+        return;
+    }
+    fchmod(fd, 0644);
+    FILE *fn = fdopen(fd, "w");
     if (fn == nullptr) {
-        warning_sprintf("[%s] Unable to save stats to: %s", __PRETTY_FUNCTION__, this->path_stat.c_str());
+        warning_sprintf("[%s] Unable to save stats to: %s (%s)", __PRETTY_FUNCTION__, this->path_stat.c_str(), strerror(errno));
+        close(fd);
+        unlink(tmp_path.c_str());
         return;
     }
 
@@ -57,5 +69,8 @@ void stat_writer::save_stats(time_t now, uint64_t cps, uint64_t connections, uin
     fprintf(fn, "connections_counter=%lu\n", counter);
     fprintf(fn, "report_success=%lu\n", report_success);
     fprintf(fn, "report_failed=%lu\n", report_failed);
-    fclose(fn);
+    if (fclose(fn) != 0 || rename(tmp_path.c_str(), this->path_stat.c_str()) != 0) {
+        warning_sprintf("[%s] Unable to save stats to: %s (%s)", __PRETTY_FUNCTION__, this->path_stat.c_str(), strerror(errno));
+        unlink(tmp_path.c_str());
+    }
 }
