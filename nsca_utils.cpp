@@ -13,7 +13,10 @@
 #include <ctime>
 #include <cstdio>
 #include <cerrno>
+#include <fcntl.h>
+#ifdef HAVE_GETRANDOM
 #include <sys/random.h>
+#endif
 
 static unsigned long crc32_table[256];
 static volatile sig_atomic_t mcrypt_initialized=FALSE;
@@ -248,17 +251,41 @@ void encrypt_cleanup(int encryption_method, struct crypt_instance *CI){
     free(CI);
 }
 
+static void read_urandom(char *buffer, size_t length){
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        abort();
+    size_t got = 0;
+    while (got < length) {
+        ssize_t r = read(fd, buffer + got, length - got);
+        if (r < 0 && errno == EINTR)
+            continue;
+        if (r <= 0)
+            abort();
+        got += (size_t)r;
+    }
+    close(fd);
+}
+
 void generate_transmitted_iv(char *transmitted_iv){
+#ifdef HAVE_GETRANDOM
     size_t got = 0;
     while (got < TRANSMITTED_IV_SIZE) {
         ssize_t r = getrandom(transmitted_iv + got, TRANSMITTED_IV_SIZE - got, 0);
         if (r < 0) {
             if (errno == EINTR)
                 continue;
+            if (errno == ENOSYS) {
+                read_urandom(transmitted_iv + got, TRANSMITTED_IV_SIZE - got);
+                return;
+            }
             abort();
         }
         got += (size_t)r;
     }
+#else
+    read_urandom(transmitted_iv, TRANSMITTED_IV_SIZE);
+#endif
 }
 
 void generate_transmitted_iv_secure(char *transmitted_iv){
