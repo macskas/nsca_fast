@@ -53,6 +53,18 @@ unsigned long calculate_crc32(const char *buffer, int buffer_size){
     return (crc ^ 0xFFFFFFFF);
 }
 
+static int encrypt_init_failed(struct crypt_instance *CI, struct crypt_instance **CIptr){
+    if(CI->td!=MCRYPT_FAILED)
+        mcrypt_module_close(CI->td);
+    free(CI->key);
+    free(CI->IV);
+    free(CI->mcrypt_algorithm);
+    free(CI->mcrypt_mode);
+    free(CI);
+    *CIptr=nullptr;
+    return ERROR;
+}
+
 /* initializes encryption routines */
 int encrypt_init(const char *password,int encryption_method,char *received_iv,struct crypt_instance **CIptr){
 
@@ -61,7 +73,7 @@ int encrypt_init(const char *password,int encryption_method,char *received_iv,st
 
     struct crypt_instance *CI;
 
-    CI=(crypt_instance *)(malloc(sizeof(struct crypt_instance)));
+    CI=(crypt_instance *)(calloc(1, sizeof(struct crypt_instance)));
     *CIptr=CI;
 
     if(CI== nullptr){
@@ -88,6 +100,8 @@ int encrypt_init(const char *password,int encryption_method,char *received_iv,st
 
     CI->mcrypt_mode = (char*)malloc(64);                  /* CFB = 8-bit cipher-feedback mode */
     CI->mcrypt_algorithm = (char*)malloc(128);
+    if(CI->mcrypt_mode==nullptr || CI->mcrypt_algorithm==nullptr)
+        return encrypt_init_failed(CI, CIptr);
 
     memset(CI->mcrypt_mode, 0, 64);
     memset(CI->mcrypt_algorithm, 0, 128);
@@ -167,21 +181,21 @@ int encrypt_init(const char *password,int encryption_method,char *received_iv,st
     /* open encryption module */
     if((CI->td=mcrypt_module_open(CI->mcrypt_algorithm, nullptr,CI->mcrypt_mode, nullptr))==MCRYPT_FAILED){
         //syslog(LOG_ERR,"Could not open mcrypt algorithm '%s' with mode '%s'",CI->mcrypt_algorithm,CI->mcrypt_mode);
-        return ERROR;
+        return encrypt_init_failed(CI, CIptr);
     }
 
     /* determine size of IV buffer for this algorithm */
     iv_size=mcrypt_enc_get_iv_size(CI->td);
     if(iv_size>TRANSMITTED_IV_SIZE){
         //syslog(LOG_ERR,"IV size for crypto algorithm exceeds limits");
-        return ERROR;
+        return encrypt_init_failed(CI, CIptr);
     }
     CI->iv_size = iv_size;
 
     /* allocate memory for IV buffer */
     if((CI->IV=(char *)malloc(iv_size))== nullptr){
         //syslog(LOG_ERR,"Could not allocate memory for IV buffer");
-        return ERROR;
+        return encrypt_init_failed(CI, CIptr);
     }
 
     /* fill IV buffer with first bytes of IV that is going to be used to crypt (determined by server) */
@@ -194,7 +208,7 @@ int encrypt_init(const char *password,int encryption_method,char *received_iv,st
     /* generate an encryption/description key using the password */
     if((CI->key=(char *)malloc(CI->keysize))== nullptr){
         //syslog(LOG_ERR,"Could not allocate memory for encryption/decryption key");
-        return ERROR;
+        return encrypt_init_failed(CI, CIptr);
     }
     bzero(CI->key,CI->keysize);
     if((size_t)CI->keysize < strlen(password))
@@ -203,7 +217,8 @@ int encrypt_init(const char *password,int encryption_method,char *received_iv,st
         strncpy(CI->key,password,strlen(password));
 
     /* initialize encryption buffers */
-    mcrypt_generic_init(CI->td,CI->key,CI->keysize,CI->IV);
+    if(mcrypt_generic_init(CI->td,CI->key,CI->keysize,CI->IV)<0)
+        return encrypt_init_failed(CI, CIptr);
     mcrypt_initialized=TRUE;
     return OK;
 }

@@ -55,7 +55,10 @@ void threadManager::start() {
         assert(this->crypt_threads);
         for (int i=0; i<this->max_crypt_threads; i++) {
             lCI = nullptr;
-            encrypt_init(password.c_str(), decryption_method, this->shared_transmitted_iv, &lCI);
+            if (encrypt_init(password.c_str(), decryption_method, this->shared_transmitted_iv, &lCI) != OK) {
+                error_sprintf("[%s] encrypt_init failed for decryption_method=%d", __PRETTY_FUNCTION__, decryption_method);
+                exit(1);
+            }
             lct = new crypt_thread_t(i);
             assert(lct);
             lct->set_CI(lCI);

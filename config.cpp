@@ -6,6 +6,7 @@
 #include "log.h"
 #include "common.h"
 #include "allowed_hosts.h"
+#include "nsca_utils.h"
 #include <cstring>
 #include <cstdlib>
 #include <cstdio>
@@ -220,6 +221,15 @@ int config::check_config() {
     if (decryption_method < 0 || decryption_method > 26) {
         error_sprintf("[config] Invalid decryption method: %d", decryption_method);
         return -1;
+    }
+
+    {
+        struct crypt_instance *test_CI = nullptr;
+        if (encrypt_init(password.c_str(), decryption_method, nullptr, &test_CI) != OK) {
+            error_sprintf("[config] decryption_method=%d is not supported by this build or libmcrypt", decryption_method);
+            return -1;
+        }
+        encrypt_cleanup(decryption_method, test_CI);
     }
 
     if (!password.length()) {
