@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nsca_fast – fast NSCA server for Nagios, Icinga, Naemon</title>
+<meta name="description" content="Fast drop-in replacement for the Nagios NSCA daemon. Works with stock send_nsca, 14k passive checks/s. Packages for Ubuntu 18.04-24.04 and Debian.">
+<link rel="canonical" href="https://macskas.github.io/nsca_fast/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="nsca_fast – fast NSCA server for Nagios, Icinga and Naemon">
+<meta property="og:description" content="Drop-in replacement for the Nagios NSCA daemon: pre-forked workers, thread pool, ~14k passive checks/second, works with stock send_nsca.">
+<meta property="og:url" content="https://macskas.github.io/nsca_fast/">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "nsca_fast",
+  "alternateName": "nsca-fast",
+  "description": "Fast, multi-threaded drop-in replacement for the Nagios NSCA (Nagios Service Check Acceptor) server. Accepts passive check results from send_nsca and forwards them to Nagios Core, Icinga or Naemon.",
+  "applicationCategory": "DeveloperApplication",
+  "applicationSubCategory": "Network monitoring",
+  "operatingSystem": "Linux (Ubuntu 18.04, 20.04, 22.04, 24.04, Debian 7)",
+  "softwareVersion": "2.10.3-2",
+  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "url": "https://macskas.github.io/nsca_fast/",
+  "downloadUrl": "https://github.com/macskas/nsca_fast/releases",
+  "codeRepository": "https://github.com/macskas/nsca_fast",
+  "programmingLanguage": "C++",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+<style>
+body { font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2328; max-width: 52rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+h1 { font-size: 2rem; line-height: 1.2; margin-bottom: .25rem; }
+h2 { margin-top: 2.5rem; border-bottom: 1px solid #d0d7de; padding-bottom: .3rem; }
+.lead { font-size: 1.15rem; color: #444c56; }
+pre { background: #f6f8fa; padding: 1rem; overflow-x: auto; border-radius: 6px; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #d0d7de; padding: .45rem .7rem; text-align: left; }
+a { color: #0969da; }
+.links a { margin-right: 1.25rem; font-weight: 600; }
+dt { font-weight: 600; margin-top: 1rem; }
+dd { margin-left: 0; }
+</style>
+</head>
+<body>
+<header>
+<h1>nsca_fast</h1>
+<p class="lead">A fast, multi-threaded <strong>NSCA server</strong> for <strong>Nagios Core, Icinga and Naemon</strong>. A drop-in replacement for the original NSCA daemon that keeps your existing <code>send_nsca</code> clients and <code>nsca.cfg</code>.</p>
+<p class="links"><a href="https://github.com/macskas/nsca_fast/releases">Download packages</a><a href="https://github.com/macskas/nsca_fast">Source code on GitHub</a><a href="https://github.com/macskas/nsca_fast#configuration">Configuration</a></p>
+</header>
+
+<main>
+<h2>Why replace the NSCA daemon?</h2>
+<p>Under high passive check traffic the original NSCA daemon forks a process per connection, leaves stuck children behind when connections time out, blocks on mcrypt decryption and stops scaling under systemd. In practice it starts dropping passive checks at around 850 checks per second.</p>
+<p>nsca_fast accepts the same NSCA v3 protocol with a fixed number of pre-forked workers (<code>SO_REUSEPORT</code>) and a thread pool for decryption, built on libevent. On a single mid-range CPU it handles about <strong>14,000 passive checks per second</strong>.</p>
+
+<h2>Features</h2>
+<ul>
+<li>Drop-in replacement: same protocol, same <code>nsca.cfg</code>, no change on the <code>send_nsca</code> side</li>
+<li>Pre-forked workers and a fixed-size thread pool, no runaway child processes</li>
+<li>Writes to the external command file (FIFO) and/or the <code>check_result_path</code> spool directory, with fallback</li>
+<li><code>allowed_hosts</code> (IPv4/IPv6 CIDR), connection, queue and connection-lifetime limits</li>
+<li>Check results cannot inject external commands through line breaks</li>
+<li>Works under systemd and with the init script shipped in the package</li>
+</ul>
+
+<h2>Install on Ubuntu or Debian</h2>
+<p>Packages are available for Ubuntu 24.04 (noble), 22.04 (jammy), 20.04 (focal), 18.04 (bionic) and Debian 7 (wheezy). Download the <code>.deb</code> from the <a href="https://github.com/macskas/nsca_fast/releases">releases page</a>, then:</p>
+<pre><code>sudo apt install ./nsca-fast_*_ubuntu-noble_amd64.deb</code></pre>
+<p>Or build from source:</p>
+<pre><code>apt-get install libevent-dev libmcrypt-dev cmake make g++
+cmake .
+make -j5</code></pre>
+
+<h2>Compatibility</h2>
+<table>
+<tr><th>Monitoring core</th><td>Nagios Core, Icinga, Icinga 2 (command pipe), Naemon</td></tr>
+<tr><th>Clients</th><td>stock <code>send_nsca</code> 2.7.x and 2.9.x (NSCA protocol v3)</td></tr>
+<tr><th>Systems</th><td>Debian 7, Ubuntu 18.04, 20.04, 22.04, 24.04 (x86-64)</td></tr>
+<tr><th>License</th><td>GPL v3</td></tr>
+</table>
+
+<h2>FAQ</h2>
+<dl>
+<dt>Do I have to change my send_nsca clients?</dt>
+<dd>No. The stock <code>send_nsca</code> 2.7.x and 2.9.x clients keep working with the same password and encryption method.</dd>
+<dt>How is it different from NSCA-ng or NRDP?</dt>
+<dd>NSCA-ng and NRDP use their own protocols, so every client has to be replaced. nsca_fast only replaces the server.</dd>
+<dt>Does it work with Icinga 2?</dt>
+<dd>Yes: run <code>icinga2 feature enable command</code> and set <code>command_file=/var/run/icinga2/cmd/icinga2.cmd</code>.</dd>
+<dt>Which encryption methods are supported?</dt>
+<dd>The same <code>decryption_method</code> values as the original NSCA (XOR, DES, 3DES, Blowfish, Rijndael and others supported by libmcrypt).</dd>
+</dl>
+</main>
+
+<footer>
+<p><a href="https://github.com/macskas/nsca_fast">github.com/macskas/nsca_fast</a> · GPL v3</p>
+</footer>
+</body>
+</html>

@@ -14,6 +14,8 @@ nsca_fast is a network daemon that accepts passive check results from `send_nsca
 - **libevent-based** event loop — no per-connection fork, so it works cleanly under systemd.
 - **FIFO and `check_result_path` at the same time**, with automatic fallback if the FIFO write fails.
 - **Optional inotify-based cap** on unprocessed spool files, so a stopped monitoring core can't fill the disk.
+- **Hardened network input** — `allowed_hosts` (IPv4/IPv6 CIDR), per-worker connection and queue limits, a connection lifetime limit, and line breaks in check results can't inject external commands.
+- **Packages for old and new systems** — `.deb` for Debian 7 and Ubuntu 18.04, 20.04, 22.04, 24.04.
 
 ## Why nsca_fast?
 
@@ -43,6 +45,15 @@ Real-world example — CPU **Intel E-2136** (cpubenchmark.net: ~13K), `nsca.cfg`
 - It supports FIFO and `check_result_path` at the same time if you set both. First it writes the result into the FIFO, and if that fails it saves it in the `check_result_path`.
 
 ## Installation
+
+### From a release package
+
+Download the `.deb` for your distribution from [Releases](https://github.com/macskas/nsca_fast/releases), then:
+```sh
+sudo apt install ./nsca-fast_*_ubuntu-noble_amd64.deb   # or jammy, focal, bionic, debian-wheezy
+```
+The daemon is installed as `/usr/sbin/nsca-fast` with `/etc/nsca.cfg` and `/etc/init.d/nsca-fast`.
+If the distribution's own `nsca` package is installed, remove it first: both ship `/etc/nsca.cfg`.
 
 ### Dependencies
   - libevent2 (`libevent-dev`)
@@ -158,13 +169,30 @@ root@server:~# nsca -d -f -n 1 -t 1
 2020-12-18 13:04:37 DEBUG [23697] > [processManager::loop] finished
 ```
 
+## FAQ
+
+**Do I have to change my `send_nsca` clients?**
+No. nsca_fast speaks the NSCA v3 protocol: the stock `send_nsca` 2.7.x and 2.9.x clients keep working with the same password and encryption method. Other NSCA v3 senders, such as NSClient++, use the same protocol.
+
+**The original NSCA daemon spawns thousands of processes, times out or drops passive checks under load. Does this fix it?**
+Yes, that is why it exists. It uses a fixed number of workers and threads instead of a fork per connection, handles connection timeouts, and can run decryption in a thread pool (`nsca_threads_per_worker`).
+
+**How is it different from NSCA-ng or NRDP?**
+NSCA-ng and NRDP use their own protocols, so every client has to be replaced. nsca_fast is a server-side drop-in replacement for the original NSCA daemon.
+
+**Does it work with Icinga 2?**
+Yes, through the command pipe: run `icinga2 feature enable command` and point `command_file` at `/var/run/icinga2/cmd/icinga2.cmd`.
+
+**Is there a package for Ubuntu 24.04, 22.04, 20.04, 18.04 or Debian?**
+Yes, see [Installation](#installation). Release binaries run on any x86-64-v2 CPU.
+
 ## Screenshots
 
 Munin graphs after upgrading from the original NSCA server to nsca_fast:
 
-![Screenshot1](.github/screenshots/nagios-cpu-day.png "cpu-day")
-![Screenshot2](.github/screenshots/nagios-load-day.png "load-day")
-![Screenshot3](.github/screenshots/nagios-load-week.png "load-week")
+![CPU usage of a Nagios server, daily graph, before and after replacing NSCA with nsca_fast](.github/screenshots/nagios-cpu-day.png "CPU usage, daily")
+![Load average of a Nagios server, daily graph, before and after replacing NSCA with nsca_fast](.github/screenshots/nagios-load-day.png "Load average, daily")
+![Load average of a Nagios server, weekly graph, before and after replacing NSCA with nsca_fast](.github/screenshots/nagios-load-week.png "Load average, weekly")
 
 ## License
 

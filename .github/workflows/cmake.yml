@@ -24,8 +24,8 @@ jobs:
         run: |
           gh release create "$PACKAGE_NAME-$PACKAGE_VERSION" \
             --target "$GITHUB_SHA" \
-            --title "Binary release $PACKAGE_NAME $PACKAGE_VERSION" \
-            --notes ""
+            --title "$PACKAGE_NAME $PACKAGE_VERSION – NSCA server packages for Ubuntu and Debian" \
+            --generate-notes
 
   build_release:
     name: Build release
