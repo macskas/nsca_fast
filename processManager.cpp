@@ -5,6 +5,8 @@
 #include "processManager.h"
 
 #include <cassert>
+#include <vector>
+#include <string>
 #include <csignal>
 
 #include <sys/wait.h>
@@ -247,78 +249,83 @@ void processManager::super_limits()
 
 void processManager::super_downgrade()
 {
-    struct passwd		pwd;
+    struct passwd		pwd{};
     struct passwd		*pwd_result = nullptr;
-
-    struct group        group;
+    struct group        group{};
     struct group        *group_result = nullptr;
-
-    char				*buf = nullptr;
-    char				pbuf[DBUFFER_4K_SIZE];
-    int					bufsize;
-    int					s;
     std::string         username = config::getInstance()->Get("nsca_user", "");
     std::string         groupname = config::getInstance()->Get("nsca_group", "");
-    const char			*uname = username.c_str();
-    const char          *gname = groupname.c_str();
-    DMEMZERO(pbuf,DBUFFER_4K_SIZE);
+    std::vector<char>   pwbuf;
+    std::vector<char>   grbuf;
+    gid_t               gid = 0;
+    bool                change_gid = false;
+    int                 s;
+    long                bufsize;
 
     if (!groupname.empty()) {
         bufsize = sysconf(_SC_GETGR_R_SIZE_MAX);
-        if (bufsize == -1)
-            bufsize = DBUFFER_32K_SIZE;
-
-        buf = new char[bufsize];
-        s = getgrnam_r(gname, &group, buf, bufsize, &group_result);
+        grbuf.resize(bufsize > 0 ? (size_t)bufsize : DBUFFER_32K_SIZE);
+        s = getgrnam_r(groupname.c_str(), &group, grbuf.data(), grbuf.size(), &group_result);
         if (group_result == nullptr) {
             if (s == 0) {
-                error_sprintf("[%s] Group '%s' not found.", __PRETTY_FUNCTION__ , gname);
+                error_sprintf("[%s] Group '%s' not found.", __PRETTY_FUNCTION__ , groupname.c_str());
             } else {
-                errno = s;
-                error_sprintf("[%s] getgrnam_r error for group: %s (%s).", __PRETTY_FUNCTION__ , gname, strerror(errno));
+                error_sprintf("[%s] getgrnam_r error for group: %s (%s).", __PRETTY_FUNCTION__ , groupname.c_str(), strerror(s));
             }
             exit(1);
         }
-        snprintf(pbuf, DBUFFER_4K_SIZE, "%d", group.gr_gid);
-        config::getInstance()->Set("gid", pbuf);
-        delete[] buf;
-        buf = nullptr;
-
-        s = setgid(group.gr_gid);
-        if (s != 0) {
-            error_sprintf("[%s] setgid failed to gid: %d (%s).", __PRETTY_FUNCTION__ , group.gr_gid, strerror(errno));
-            exit(1);
-        }
-        debug_sprintf("[super_downgrade] Changed groupname=%s, gid=%d", gname, group.gr_gid);
+        gid = group.gr_gid;
+        change_gid = true;
     }
 
     if (!username.empty()) {
         bufsize = sysconf(_SC_GETPW_R_SIZE_MAX);
-        if (bufsize == -1)
-            bufsize = DBUFFER_32K_SIZE;
-        buf = new char[bufsize];
-        s = getpwnam_r(uname, &pwd, buf, bufsize, &pwd_result);
+        pwbuf.resize(bufsize > 0 ? (size_t)bufsize : DBUFFER_32K_SIZE);
+        s = getpwnam_r(username.c_str(), &pwd, pwbuf.data(), pwbuf.size(), &pwd_result);
         if (pwd_result == nullptr) {
             if (s == 0) {
-                error_sprintf("[%s] User '%s' not found.", __PRETTY_FUNCTION__ , uname);
+                error_sprintf("[%s] User '%s' not found.", __PRETTY_FUNCTION__ , username.c_str());
             } else {
-                errno = s;
-                error_sprintf("[%s] getpwnam_r error for user: %s (%s).", __PRETTY_FUNCTION__ , uname, strerror(errno));
+                error_sprintf("[%s] getpwnam_r error for user: %s (%s).", __PRETTY_FUNCTION__ , username.c_str(), strerror(s));
             }
             exit(1);
         }
-        snprintf(pbuf, DBUFFER_4K_SIZE, "%d", pwd.pw_uid);
-        config::getInstance()->Set("uid", pbuf);
-        delete[] buf;
-        buf = nullptr;
-        s = setuid(pwd.pw_uid);
+        if (!change_gid) {
+            gid = pwd.pw_gid;
+            change_gid = true;
+        }
+    }
+
+    if (!change_gid)
+        return;
+
+    if (geteuid() == 0) {
+        if (!username.empty()) {
+            s = initgroups(username.c_str(), gid);
+        } else {
+            s = setgroups(1, &gid);
+        }
         if (s != 0) {
+            error_sprintf("[%s] unable to set supplementary groups (%s).", __PRETTY_FUNCTION__ , strerror(errno));
+            exit(1);
+        }
+    }
+
+    if (setgid(gid) != 0) {
+        error_sprintf("[%s] setgid failed to gid: %d (%s).", __PRETTY_FUNCTION__ , gid, strerror(errno));
+        exit(1);
+    }
+    config::getInstance()->Set("gid", std::to_string(gid));
+    debug_sprintf("[super_downgrade] Changed gid=%d", gid);
+
+    if (!username.empty()) {
+        if (setuid(pwd.pw_uid) != 0) {
             error_sprintf("[%s] setuid failed to uid: %d (%s).", __PRETTY_FUNCTION__ , pwd.pw_uid, strerror(errno));
             exit(1);
         }
-        debug_sprintf("[super_downgrade] Changed username=%s, uid=%d", uname, pwd.pw_uid);
+        config::getInstance()->Set("uid", std::to_string(pwd.pw_uid));
+        debug_sprintf("[super_downgrade] Changed username=%s, uid=%d", username.c_str(), pwd.pw_uid);
     }
-
 }
 
 void processManager::shutdown() {
