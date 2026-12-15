@@ -21,7 +21,10 @@ crypt_thread_t::~crypt_thread_t() {
 }
 
 void crypt_thread_t::join() {
-        this->shutdown_requested = true;
+        {
+            std::lock_guard<std::mutex> lck(mtx);
+            this->shutdown_requested = true;
+        }
         this->cv.notify_one();
         debug_sprintf("[%s] join.", __PRETTY_FUNCTION__ );
         if (this->myThread) {
@@ -43,13 +46,13 @@ void crypt_thread_t::loop_proxy(class crypt_thread_t *ct) {
 
 void crypt_thread_t::loop() {
         debug_sprintf("[%s] started.", __PRETTY_FUNCTION__ );
-        do {
+        while (true) {
             std::unique_lock<std::mutex> lck(mtx);
             cv.wait(lck, [this]{
                 return (!this->queue_items.empty() || this->shutdown_requested);
             });
-            if (this->shutdown_requested && this->queue_items.empty())
-                continue;
+            if (this->queue_items.empty())
+                break;
 
             crypt_queue_item_t queueItem = std::move(this->queue_items.front());
             this->queue_items.pop();
@@ -60,8 +63,7 @@ void crypt_thread_t::loop() {
                     queueItem.networkClient->process_queue(this->thread_id);
                 }
             }
-            lck.lock();
-        } while (!this->shutdown_requested);
+        }
         debug_sprintf("[%s] finished.", __PRETTY_FUNCTION__ );
 }
 

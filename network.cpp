@@ -33,13 +33,12 @@ extern "C"
 #include "stat_writer.h"
 #include "result_path_client.h"
 
-network::network() : ev_base(nullptr), listener(nullptr), shutdown_requested(false), now(0) {
+network::network() : ev_base(nullptr), listener(nullptr), shutdown_requested(false) {
     this->connections = 0;
     this->counter = 0;
     this->fifoClients = nullptr;
     this->resultPathClient = nullptr;
-    time(&(this->now));
-    this->cnow.assign(ctime((&this->now)));
+    this->now = time(nullptr);
 
     auto *cfg = config::getInstance();
 
@@ -152,10 +151,7 @@ void network::timer_proxy(evutil_socket_t fd, short event, void *user_data) {
     tv.tv_sec = 1;
     tv.tv_usec = 0;
 
-    time(&(n->now));
-
-    n->cnow.clear();
-    n->cnow.assign(ctime(&(n->now)));
+    n->now = time(nullptr);
 
     int bucket_id = n->now % RPS_RESOLUTION;
     int diff = n->counter - n->counter_prev;

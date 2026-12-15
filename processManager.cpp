@@ -143,10 +143,10 @@ void processManager::work()
     this->nw = new network();
     assert(nw);
     this->nw->run();
-    delete this->nw;
-    this->nw = nullptr;
 
     tm->join();
+    delete this->nw;
+    this->nw = nullptr;
     delete tm;
     tm = nullptr;
 }

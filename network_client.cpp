@@ -493,7 +493,10 @@ void network_client::send_receive_message(data_packet *receive_packet, int threa
         }
     }
     if (!rc && this->parent->resultPathClient) {
-        if (this->parent->resultPathClient->write_result(this->parent->check_result_path, this->parent->now, this->parent->cnow,
+        time_t now = this->parent->now;
+        char cnow[32] = {};
+        ctime_r(&now, cnow);
+        if (this->parent->resultPathClient->write_result(this->parent->check_result_path, now, cnow,
                               receive_packet->host_name, receive_packet->svc_description, return_code,
                               receive_packet->plugin_output) == 0) {
             rc++;

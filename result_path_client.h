@@ -9,6 +9,7 @@ extern "C" {
 #include <event2/util.h>
 #include <sys/inotify.h>
 }
+#include <atomic>
 #include <string>
 #include "network.h"
 
@@ -26,7 +27,7 @@ private:
     class network               *parent              = nullptr;
     bool                        dir_watched          = false;
 
-    bool                        write_enabled        = true;
+    std::atomic<bool>           write_enabled{true};
     int                         check_result_path_max_files = 0;
 
 public:

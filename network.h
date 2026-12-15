@@ -45,8 +45,7 @@ private:
     volatile bool           shutdown_requested;
 
 public:
-    time_t                  now = 0;
-    std::string             cnow;
+    std::atomic<time_t>     now{0};
     uint32_t                connections = 0;
     uint64_t                counter = 0;
     uint64_t                counter_prev = 0;
@@ -72,8 +71,8 @@ public:
 
     char*                  shared_transmission_iv = nullptr;
     uint64_t               counter_rps[RPS_RESOLUTION];
-    uint64_t               message_success = 0;
-    uint64_t               message_failed = 0;
+    std::atomic<uint64_t>  message_success{0};
+    std::atomic<uint64_t>  message_failed{0};
 
     struct crypt_instance  *CI = nullptr;
 public:
@@ -98,7 +97,6 @@ public:
     static
     void sigint_proxy(evutil_socket_t fd, short what, void *arg);
 
-    // not threadsafe, and we dont care. only stats
     void report_success_failed(uint16_t success, uint16_t failed);
     void save_statistics();
 };
