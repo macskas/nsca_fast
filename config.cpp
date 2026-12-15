@@ -336,7 +336,7 @@ int config::check_config() {
     debug_sprintf("[config] max_packet_age_enabled=%d", max_packet_age_enabled);
 
     debug_sprintf("[config] decryption_method=%d", decryption_method);
-    debug_sprintf("[config] password='%s'", password.c_str());
+    debug_sprintf("[config] password=%s", password.empty() ? "(empty)" : "(set)");
 
     debug_sprintf("[config] nsca_workers='%d'", nsca_workers);
     debug_sprintf("[config] nsca_threads_per_worker='%d'", nsca_threads_per_worker);
